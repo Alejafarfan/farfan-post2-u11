@@ -1,6 +1,8 @@
-# Refactorización con SOLID, DAO/DTO y @ControllerAdvice
+# Logging con SLF4J/Logback y Documentación con Swagger/OpenAPI
 
-Aplicación Spring Boot de catálogo de productos refactorizada aplicando principios SOLID (SRP y DIP), patrones DAO y DTO con Factory para conversión de objetos, y manejo centralizado de excepciones mediante `@RestControllerAdvice`.
+Aplicación Spring Boot de catálogo de productos con logging estructurado mediante SLF4J y Logback con rotación de archivos, y documentación interactiva de la API REST con springdoc-openapi y Swagger UI.
+
+> Continuación del Post-Contenido 1 — Refactorización con SOLID, DAO/DTO y @ControllerAdvice.
 
 ---
 
@@ -9,8 +11,8 @@ Aplicación Spring Boot de catálogo de productos refactorizada aplicando princi
 - Java 17 o superior
 - Maven 3.9.x
 - Spring Boot 3.2.x
+- springdoc-openapi-starter-webmvc-ui 2.3.0
 - IDE con soporte Java (IntelliJ IDEA o VS Code con Extension Pack for Java)
-- Dependencias: Spring Web, Spring Data JPA, H2 Database, Validation
 
 ---
 
@@ -28,102 +30,30 @@ mvn compile
 mvn spring-boot:run
 ```
 
-La aplicación inicia en `http://localhost:8080`.  
-No requiere base de datos externa — usa **H2 en memoria** automáticamente.  
+La aplicación inicia en `http://localhost:8080`. No requiere base de datos externa — usa H2 en memoria automáticamente.  
 Consola H2 disponible en: `http://localhost:8080/h2-console`
 
 ---
 
-## Estructura del Proyecto
+## Swagger UI — Documentación interactiva
+
+Una vez iniciada la aplicación, accede a la documentación interactiva en:
 
 ```
-src/main/java/com/empresa/catalogo/
-├── controller/
-│   └── ProductoController.java
-├── service/
-│   ├── ProductoService.java          (interfaz)
-│   └── ProductoServiceImpl.java      (implementación)
-├── repository/
-│   └── ProductoRepository.java
-├── dto/
-│   ├── ProductoRequestDTO.java
-│   └── ProductoResponseDTO.java
-├── entity/
-│   └── Producto.java
-├── factory/
-│   └── ProductoFactory.java
-└── exception/
-    ├── ApiError.java
-    ├── GlobalExceptionHandler.java
-    └── RecursoNoEncontradoException.java
+http://localhost:8080/swagger-ui.html
 ```
+
+La definición OpenAPI en formato JSON está disponible en:
+
+```
+http://localhost:8080/api-docs
+```
+
+Swagger UI muestra el grupo **"Productos"** con los 4 endpoints documentados. Desde la interfaz puedes ejecutar peticiones directamente sin necesidad de Postman o curl.
 
 ---
 
-## Arquitectura en Capas
-
-```
-[ProductoController]
-        |
-        | depende de la interfaz (DIP)
-        v
-[ProductoService]  <-- interfaz
-        |
-        | implementa
-        v
-[ProductoServiceImpl]
-        |               |
-        v               v
-[ProductoRepository]  [ProductoFactory]
-        |               |             |
-        v               v             v
-   [Producto]    [RequestDTO]   [ResponseDTO]
-
-[GlobalExceptionHandler] --> [ApiError]
-        |
-        |-- RecursoNoEncontradoException  --> 404
-        |-- MethodArgumentNotValidException --> 400
-        |-- Exception (genérica)          --> 500
-```
-
-**Relaciones entre componentes:**
-
-- `ProductoController` usa `ProductoService` (interfaz)
-- `ProductoServiceImpl` usa `ProductoRepository` y `ProductoFactory`
-- `ProductoFactory` convierte entre `Producto` ↔ `ProductoRequestDTO` / `ProductoResponseDTO`
-- `GlobalExceptionHandler` intercepta excepciones de toda la aplicación
-
----
-
-## Principios SOLID Aplicados
-
-### SRP — Single Responsibility Principle
-
-Cada clase tiene una única responsabilidad:
-
-- `ProductoController` → maneja peticiones HTTP
-- `ProductoServiceImpl` → contiene la lógica de negocio
-- `ProductoRepository` → gestiona el acceso a datos
-- `ProductoFactory` → realiza conversiones entre objetos
-- `GlobalExceptionHandler` → maneja y estandariza errores
-
-### DIP — Dependency Inversion Principle
-
-`ProductoController` depende de la interfaz `ProductoService`, no de la implementación concreta `ProductoServiceImpl`. Spring inyecta la implementación en tiempo de ejecución mediante inversión de control (IoC).
-
----
-
-## Patrones Implementados
-
-| Patrón | Clase | Descripción |
-|--------|-------|-------------|
-| DAO | `ProductoRepository` | Extiende `JpaRepository`, encapsula acceso a datos |
-| DTO | `ProductoRequestDTO` / `ProductoResponseDTO` | Separan entrada y salida de la API |
-| Factory | `ProductoFactory` | Centraliza conversión entre entidad y DTOs |
-
----
-
-## Endpoints Disponibles
+## Endpoints disponibles
 
 | Método | URL | Descripción | Status |
 |--------|-----|-------------|--------|
@@ -136,80 +66,110 @@ Cada clase tiene una única responsabilidad:
 
 ```json
 {
-  "nombre": "Laptop",
+  "nombre": "Laptop HP ProBook",
   "precio": 3500000,
   "categoria": "ELECTRONICA"
 }
 ```
 
-### Ejemplo de response exitoso (201)
+---
 
-```json
-{
-  "id": 1,
-  "nombre": "Laptop",
-  "precio": 3500000.0,
-  "categoria": "ELECTRONICA"
-}
+## Logging con SLF4J y Logback
+
+### Ubicación de los archivos de log
+
+Los archivos de log se generan automáticamente en la carpeta `logs/` en la raíz del proyecto:
+
 ```
+logs/
+├── catalogo.log               ← archivo de log del día actual
+└── catalogo.2026-05-12.log    ← archivos rotados por día (historial 30 días)
+```
+
+> La carpeta `logs/` está en `.gitignore` y no se sube al repositorio.
+
+### Ver el contenido del log
+
+```bash
+cat logs/catalogo.log
+```
+
+### Niveles de log configurados
+
+| Nivel | Cuándo se usa |
+|-------|---------------|
+| `INFO` | Operaciones exitosas: crear, listar, eliminar productos |
+| `WARN` | Situaciones inusuales: producto no encontrado |
+| `DEBUG` | Detalle interno: inicio de búsqueda por id |
+| `ERROR` | Excepciones no controladas |
+
+### Configuración de Logback
+
+El archivo `src/main/resources/logback-spring.xml` configura dos appenders:
+
+- **CONSOLA** — muestra logs en tiempo real con formato `HH:mm:ss NIVEL logger - mensaje`
+- **ARCHIVO** — escribe en `logs/catalogo.log` con rotación diaria y 30 días de historial
+
+El nivel global es `INFO` y el nivel del paquete `com.empresa.catalogo` es `DEBUG`.
+
+
+## Anotaciones de documentación Swagger aplicadas
+
+### `CatalogoApplication.java`
+- `@OpenAPIDefinition` — define el título, versión y descripción general de la API
+
+### `ProductoController.java`
+- `@Tag` — agrupa los endpoints bajo el nombre "Productos"
+- `@Operation` — describe el propósito de cada endpoint
+- `@ApiResponse` — documenta los códigos de respuesta posibles (200, 201, 400, 404)
+- `@Parameter` — describe los parámetros de path con ejemplos
+
+### `ProductoRequestDTO.java`
+- `@Schema` — documenta cada campo con descripción, ejemplo y valores permitidos (`ELECTRONICA`, `PAPELERIA`, `HOGAR`)
 
 ---
 
-## Manejo de Errores — GlobalExceptionHandler
+## Estructura del Proyecto
 
-Todos los errores retornan un JSON estandarizado con la estructura `ApiError`:
-
-```json
-{
-  "status": 404,
-  "error": "Not Found",
-  "mensaje": "Producto con id 999 no encontrado.",
-  "timestamp": "2026-05-12 00:40:22",
-  "path": "/api/productos/999"
-}
 ```
-
-| Excepción | Status | Descripción |
-|-----------|--------|-------------|
-| `RecursoNoEncontradoException` | 404 | Producto no existe en la base de datos |
-| `MethodArgumentNotValidException` | 400 | Campos inválidos en el request body |
-| `Exception` | 500 | Error inesperado del servidor |
-
----
-
-## Descripción de Clases Principales
-
-### `ProductoRequestDTO`
-DTO de entrada con validaciones Bean Validation:
-- `@NotBlank` en `nombre` — el nombre no puede estar vacío
-- `@Positive` en `precio` — el precio debe ser mayor a cero
-
-### `ProductoResponseDTO`
-DTO de salida que expone solo los campos necesarios: `id`, `nombre`, `precio` y `categoria`. No expone el campo `activo` ni metadatos internos.
-
-### `ProductoFactory`
-Componente Spring (`@Component`) que centraliza la conversión:
-- `toEntity(ProductoRequestDTO)` → convierte el DTO de entrada en entidad JPA
-- `toResponseDTO(Producto)` → convierte la entidad en DTO de salida
-
-### `ProductoRepository`
-Interfaz DAO que extiende `JpaRepository<Producto, Long>`. Agrega el método `findByActivoTrue()` para listar solo productos activos.
-
-### `GlobalExceptionHandler`
-Anotado con `@RestControllerAdvice`, intercepta excepciones de toda la aplicación y retorna respuestas JSON estandarizadas con `ApiError`.
+src/
+├── main/
+│   ├── java/com/empresa/catalogo/
+│   │   ├── CatalogoApplication.java          ← @OpenAPIDefinition
+│   │   ├── controller/
+│   │   │   └── ProductoController.java        ← @Tag, @Operation, @ApiResponse
+│   │   ├── service/
+│   │   │   ├── ProductoService.java
+│   │   │   └── ProductoServiceImpl.java       ← Logger SLF4J con INFO/WARN/DEBUG
+│   │   ├── repository/
+│   │   │   └── ProductoRepository.java
+│   │   ├── dto/
+│   │   │   ├── ProductoRequestDTO.java        ← @Schema
+│   │   │   └── ProductoResponseDTO.java
+│   │   ├── entity/
+│   │   │   └── Producto.java
+│   │   ├── factory/
+│   │   │   └── ProductoFactory.java
+│   │   └── exception/
+│   │       ├── ApiError.java
+│   │       ├── GlobalExceptionHandler.java
+│   │       └── RecursoNoEncontradoException.java
+│   └── resources/
+│       ├── application.properties
+│       └── logback-spring.xml                 ← Configuración Logback
+logs/                                          ← Generado automáticamente (en .gitignore)
+└── catalogo.log
+```
 
 ---
 
 ## Evidencias
 
-### Checkpoint 1 — Compilación exitosa
-![mvn compile](capturas/mvn-compile.png)
+### Checkpoint 1 — Mensajes SLF4J en consola con formato correcto
+![Logs en consola](capturas/logs-consola.png)
 
-### Checkpoint 2 — POST exitoso retornando DTO de 
+### Checkpoint 2 — Archivo logs/catalogo.log con registros de operaciones
+![Archivo de log](capturas/logs-archivo.png)
 
-![GET exitoso](capturas/listar-producto.png)
-![POST exitoso](capturas/crear-producto.png)
-
-### Checkpoint 3 — Manejo de errores 404 y 400
-![Error 404](capturas/error-404.png)
-![Error 400](capturas/error-400.png)
+### Checkpoint 3 — Swagger UI con endpoints documentados
+![Swagger UI](capturas/swagger-ui.png)
